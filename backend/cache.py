@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import Lock
@@ -15,8 +16,11 @@ class _CacheEntry(Generic[T]):
 
 
 class TTLCache(Generic[T]):
-    def __init__(self) -> None:
-        self._store: dict[str, _CacheEntry[T]] = {}
+    def __init__(self, max_entries: int = 256) -> None:
+        if max_entries < 1:
+            raise ValueError("max_entries must be positive")
+        self._max_entries = max_entries
+        self._store: OrderedDict[str, _CacheEntry[T]] = OrderedDict()
         self._lock = Lock()
 
     def get(self, key: str) -> T | None:
@@ -27,11 +31,19 @@ class TTLCache(Generic[T]):
             if datetime.utcnow() >= entry.expires_at:
                 self._store.pop(key, None)
                 return None
+            self._store.move_to_end(key)
             return entry.value
 
     def set(self, key: str, value: T, ttl_seconds: int) -> None:
         with self._lock:
+            now = datetime.utcnow()
+            expired = [k for k, entry in self._store.items() if now >= entry.expires_at]
+            for expired_key in expired:
+                self._store.pop(expired_key)
+            self._store.pop(key, None)
+            if len(self._store) >= self._max_entries:
+                self._store.popitem(last=False)
             self._store[key] = _CacheEntry(
-                expires_at=datetime.utcnow() + timedelta(seconds=max(1, ttl_seconds)),
+                expires_at=now + timedelta(seconds=max(1, ttl_seconds)),
                 value=value,
             )

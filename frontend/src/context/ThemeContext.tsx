@@ -15,6 +15,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
  * Persists preference to localStorage and applies data-theme attribute to <html>.
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const hydrated = React.useSyncExternalStore(() => () => {}, () => true, () => false);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("airq-theme") as ThemeMode | null;
@@ -37,7 +38,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // Always provide context value — before mount, use defaults to avoid SSR errors
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: hydrated ? theme : "dark", toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

@@ -16,10 +16,12 @@ Production-hardened AQI dashboard with a **Next.js frontend (`frontend/`)** and 
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and set values.
+Set backend variables in your shell or deployment environment; `.env.example` lists them. The backend does not automatically load `.env`.
 
 Required:
 - `OPENWEATHER_API_KEY`
+
+For example, in PowerShell: `$env:OPENWEATHER_API_KEY = '<your-key>'`.
 
 Important optional settings:
 - `CORS_ALLOWED_ORIGINS` (comma-separated)

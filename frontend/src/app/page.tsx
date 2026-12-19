@@ -36,6 +36,7 @@ const AqiPolarChart = dynamic(() => import("@/components/dashboard/AqiPolarChart
 });
 
 export default function HomePage() {
+  const [cityInput, setCityInput] = useState("");
   const [data, setData] = useState<PredictionResponse | null>(null);
   const [previousData, setPreviousData] = useState<PredictionResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -46,6 +47,7 @@ export default function HomePage() {
 
   const handleSearch = useCallback(
     async (city: string) => {
+      setCityInput(city);
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -151,7 +153,7 @@ export default function HomePage() {
         </p>
       </header>
 
-      <SearchBar onSearch={handleSearch} isLoading={isLoading} />
+      <SearchBar onSearch={handleSearch} isLoading={isLoading} value={cityInput} setValue={setCityInput} />
 
       <section aria-live="polite" aria-busy={isLoading}>
         {isLoading && <LoadingSpinner />}
@@ -183,7 +185,7 @@ export default function HomePage() {
             </div>
             <p
               style={{
-                color: "#fca5a5",
+                color: "var(--text-primary)",
                 fontSize: "0.95rem",
                 fontWeight: 500,
                 maxWidth: "400px",
