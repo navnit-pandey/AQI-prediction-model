@@ -260,7 +260,7 @@ export default function HomePage() {
             id="charts-grid"
             style={{
               display: "grid",
-              gridTemplateColumns: "1fr 1fr",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
               gap: "20px",
               marginBottom: "48px",
               animation: "fadeInUp 0.6s ease 0.4s forwards",
