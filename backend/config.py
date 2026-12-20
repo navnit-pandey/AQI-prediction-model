@@ -2,6 +2,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
+
+
+def _load_dotenv() -> None:
+    """Populate missing environment variables from the repository .env file."""
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        content = env_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key:
+            os.environ.setdefault(key, value.strip().strip('"').strip("'"))
 
 
 def _as_bool(value: str | None, default: bool = False) -> bool:
@@ -58,6 +78,7 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    _load_dotenv()
     return Settings(
         openweather_api_key=os.getenv("OPENWEATHER_API_KEY", "").strip(),
         debug=_as_bool(os.getenv("FLASK_DEBUG"), default=False),

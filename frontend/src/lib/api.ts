@@ -1,7 +1,8 @@
 import { MetroCitiesResponse, PredictionResponse } from "@/types";
 
 const API_BASE = "/api";
-const DEFAULT_TIMEOUT_MS = 25000;
+const DEFAULT_TIMEOUT_MS = 35000;
+const METRO_TIMEOUT_MS = 15000;
 
 export class ApiError extends Error {
   status: number;
@@ -10,6 +11,24 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
+  }
+}
+
+async function parseJsonPayload(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text();
+  if (!text) {
+    return {};
+  }
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    if (!response.ok) {
+      throw new ApiError(
+        "Failed to reach the backend service. Please ensure the backend server is running.",
+        response.status || 503
+      );
+    }
+    throw new ApiError("Received an unexpected response from the server.", 502);
   }
 }
 
@@ -56,16 +75,17 @@ export async function fetchPrediction(
       signal,
     });
 
-    const data = await response.json();
+    const data = await parseJsonPayload(response);
 
     if (!response.ok) {
       throw new ApiError(
-        data.error || "Something went wrong. Please try again.",
+        (typeof data.error === "string" && data.error) ||
+          "Something went wrong. Please try again.",
         response.status
       );
     }
 
-    return data as PredictionResponse;
+    return data as unknown as PredictionResponse;
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
@@ -91,22 +111,23 @@ export async function fetchMetroCities(
   options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<MetroCitiesResponse> {
   const { signal, cleanup } = createAbortSignal(
-    options?.timeoutMs ?? 12000,
+    options?.timeoutMs ?? METRO_TIMEOUT_MS,
     options?.signal
   );
 
   try {
     const response = await fetch(`${API_BASE}/metro-cities`, { signal });
-    const data = await response.json();
+    const data = await parseJsonPayload(response);
 
     if (!response.ok) {
       throw new ApiError(
-        data.error || "Unable to fetch metro city data.",
+        (typeof data.error === "string" && data.error) ||
+          "Unable to fetch metro city data.",
         response.status
       );
     }
 
-    return data as MetroCitiesResponse;
+    return data as unknown as MetroCitiesResponse;
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;

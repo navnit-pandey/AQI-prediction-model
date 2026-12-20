@@ -1,37 +1,50 @@
 # AirQ Predict
 
-Production-hardened AQI dashboard with a **Next.js frontend (`frontend/`)** and a **Flask API backend (`app.py`, `backend/`)**.
+Full-stack AQI monitoring and 5-day forecasting dashboard built with a **Next.js frontend (`frontend/`)** and a **Flask API backend (`app.py`, `backend/`)**.
 
 ## Architecture
 
-- `frontend/`: canonical UI (Next.js App Router + TypeScript)
-- `backend/`: Flask API modules (config, routes, OpenWeather client, AQI domain logic, forecasting, validation/cache)
-- Flask now runs as **API-only** (`/api/*`, `/healthz`)
+- `frontend/`: Next.js App Router + TypeScript UI (proxying `/api/*` to the Flask backend via `next.config.ts`)
+- `backend/`: Modular Flask API (`config`, `routes`, `services`, `openweather`, `aqi`, `model`, `cache`, `rate_limit`, `schemas`)
+- Flask runs as **API-only** (`/api/*`, `/healthz`)
+- **Data sources**:
+  - Geocoding, live current AQI, and metro city weather/AQI via OpenWeatherMap
+  - 365-day hourly pollutant history via a single Open-Meteo Air Quality API request (with concurrent OpenWeather batch fallback)
+- **Forecasting model**: Inverse-MAE weighted ensemble (`RandomForestRegressor`, `GradientBoostingRegressor`, `ExtraTreesRegressor`, `Ridge`) evaluated with chronological holdout validation
 
 ## API Endpoints
 
-- `POST /api/predict`
-- `GET /api/metro-cities`
-- `GET /healthz`
+- `POST /api/predict` — Returns 365-day AQI history (`full_history`), recent 11-day summary (`history`), 5-day forecast (`predictions`), `model_metrics`, and `data_quality`
+- `GET /api/metro-cities` — Live AQI, temperature, and humidity snapshot for 8 Indian metro cities
+- `GET /healthz` — Service health check
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and set values.
+Set backend variables in your shell, deployment environment, or a local `.env` file in the repository root (`.env.example` lists all options; existing shell/platform environment variables take precedence).
 
 Required:
-- `OPENWEATHER_API_KEY`
+- `OPENWEATHER_API_KEY` — Used for city geocoding and live OpenWeather metro/current data
 
-Important optional settings:
-- `CORS_ALLOWED_ORIGINS` (comma-separated)
-- `RATE_LIMIT_PER_MINUTE`
-- `OPENWEATHER_TIMEOUT_SECONDS`
-- `PREDICTION_CACHE_TTL_SECONDS`, `METRO_CACHE_TTL_SECONDS`, `HISTORY_CACHE_TTL_SECONDS`
+Optional settings (defaults in `backend/config.py` / `.env.example`):
+- `CORS_ALLOWED_ORIGINS` (comma-separated, e.g. `https://your-app.vercel.app`)
+- `RATE_LIMIT_PER_MINUTE` (default `30`)
+- `OPENWEATHER_TIMEOUT_SECONDS` (default `12`)
+- `MIN_OBSERVED_DAYS` (default `30`), `AQI_HISTORY_DAYS` (default `365`), `AQI_HISTORY_BATCH_DAYS` (default `30`)
+- `GEOCODE_CACHE_TTL_SECONDS`, `HISTORY_CACHE_TTL_SECONDS`, `PREDICTION_CACHE_TTL_SECONDS`, `METRO_CACHE_TTL_SECONDS`
 - `FLASK_HOST`, `FLASK_PORT`, `FLASK_DEBUG`
-- `NEXT_PUBLIC_BACKEND_URL`
+- `NEXT_PUBLIC_BACKEND_URL` (frontend rewrite target, default `http://localhost:5000`)
 
 ## Local Development
 
-### Backend
+### Windows One-Click Launchers
+
+- `start-app.bat` — Starts both Flask (`:5000`) and Next.js (`:3000`)
+- `start-backend-only.bat` — Starts Flask only
+- `start-frontend-only.bat` — Starts Next.js only
+
+### Manual Setup
+
+#### Backend
 
 ```bash
 python -m venv .venv
@@ -42,7 +55,7 @@ python app.py
 
 Backend runs on `http://localhost:5000` by default.
 
-### Frontend
+#### Frontend
 
 ```bash
 cd frontend
@@ -52,49 +65,15 @@ npm run dev
 
 Frontend runs on `http://localhost:3000`.
 
-## Production Commands
+## Deployment Notes (Vercel + Backend)
 
-Backend (example):
-```bash
-gunicorn app:app --bind 0.0.0.0:5000
-```
-
-Frontend:
-```bash
-cd frontend
-npm run build
-npm run start
-```
-
-## API Response Contract (Predict)
-
-`POST /api/predict` body:
-
-```json
-{ "city": "Delhi" }
-```
-
-Response fields include:
-- `status`: `ok | partial | unavailable`
-- `history` and `full_history` (each point may include `estimated: true` when interpolated)
-- `predictions` (5-day forecast)
-- `model_metrics` (`validation_method` uses chronological holdout, includes baseline MAE)
-- `data_quality` (observed/interpolated/coverage and notes)
-
-If observed data is insufficient, API returns a safe `503` error with no provider secrets.
-
-## Reliability and Security Hardening
-
-- HTTPS upstream calls to OpenWeather with request timeouts
-- Input validation for JSON payloads and city constraints
-- Structured error handling/logging (no broad silent exceptions)
-- Configurable CORS allowlist (safe local defaults)
-- Lightweight in-memory rate limiting
-- In-memory TTL caching for geocoding, historical fetches, metro snapshots, and prediction responses
+- Deploy `frontend/` to Vercel and set `NEXT_PUBLIC_BACKEND_URL` to your deployed Flask API URL (e.g., Render/Railway/Fly) so `/api/*` rewrites reach the backend.
+- Deploy the root Python app (`gunicorn app:app --bind 0.0.0.0:$PORT`) with `OPENWEATHER_API_KEY` and `CORS_ALLOWED_ORIGINS` configured for your frontend origin.
 
 ## Testing and Verification
 
 ### Frontend
+
 ```bash
 cd frontend
 npm run lint
@@ -103,6 +82,7 @@ npm run build
 ```
 
 ### Backend
+
 ```bash
 python -m compileall backend app.py
 python -m unittest discover -s tests -p 'test_*.py'
@@ -111,15 +91,8 @@ python -m unittest discover -s tests -p 'test_*.py'
 ## CI
 
 GitHub Actions workflow (`.github/workflows/ci.yml`) runs:
-- Frontend install + lint + typecheck + build
-- Backend install + compile + tests
-- `pip-audit` dependency vulnerability scan
-
-## Operational Notes
-
-- Logs are emitted to stdout/stderr via Python logging for platform collection.
-- `GET /healthz` is provided for health checks.
-- Caches and rate limiting are in-memory (single-process scope); for horizontal scaling, replace with shared cache/rate-limit infrastructure.
+- Frontend install, lint, typecheck, and production build
+- Backend compile check, unit tests, and `pip-audit` vulnerability scan
 
 ## Guidance Disclaimer
 

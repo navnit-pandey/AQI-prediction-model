@@ -20,8 +20,8 @@ export default function Footer() {
       }}
     >
       <p>
-        Data sourced from OpenWeatherMap · Model: Random Forest Regressor ·
-        Built with Next.js, Tailwind CSS & Flask
+        Data sourced from Open-Meteo &amp; OpenWeatherMap · Model: Weighted ML
+        Ensemble · Built with Next.js, Tailwind CSS &amp; Flask
       </p>
       <p style={{ marginTop: "8px", opacity: 0.6 }}>
         © {new Date().getFullYear()} AirQ Predict. All rights reserved.

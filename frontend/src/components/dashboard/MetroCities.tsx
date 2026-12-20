@@ -31,27 +31,38 @@ export default function MetroCities({
 }) {
   const [cities, setCities] = useState<MetroCity[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function load() {
+      setLoading(true);
+      setError(null);
       try {
         const data = await fetchMetroCities({ signal: controller.signal });
-        setCities(data.cities ?? []);
-      } catch {
-        setError(true);
+        if (!controller.signal.aborted) {
+          setCities(data.cities ?? []);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load live metro city AQI right now."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     load();
     return () => controller.abort();
-  }, []);
-
-  if (error) return null;
+  }, [retryCount]);
 
   return (
     <section
@@ -102,6 +113,42 @@ export default function MetroCities({
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="skeleton" style={{ height: "160px", borderRadius: "20px" }} />
           ))}
+        </div>
+      )}
+
+      {!loading && error && (
+        <div
+          className="glass-card"
+          role="status"
+          style={{
+            borderRadius: "20px",
+            padding: "24px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "16px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRetryCount((c) => c + 1)}
+            style={{
+              padding: "8px 18px",
+              borderRadius: "100px",
+              border: "1px solid var(--glass-border)",
+              background: "var(--bg-input)",
+              color: "var(--text-primary)",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Retry
+          </button>
         </div>
       )}
 

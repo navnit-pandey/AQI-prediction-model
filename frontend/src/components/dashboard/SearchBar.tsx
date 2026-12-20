@@ -1,14 +1,8 @@
 "use client";
 
-import React, { useState, useRef } from "react";
-
-interface SearchBarProps {
-  onSearch: (city: string) => void;
-  isLoading: boolean;
-}
-
-export default function SearchBar({ onSearch, isLoading }: SearchBarProps) {
-  const [value, setValue] = useState("");
+import React, { useRef } from "react";
+interface SearchBarProps { onSearch: (city: string) => void; isLoading: boolean; value: string; setValue: (value: string) => void; }
+export default function SearchBar({ onSearch, isLoading, value, setValue }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = (event?: React.FormEvent) => {

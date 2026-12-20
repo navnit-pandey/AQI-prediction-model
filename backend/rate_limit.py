@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 
@@ -13,7 +13,7 @@ class RateLimiter:
         self._lock = Lock()
 
     def allow(self, key: str) -> bool:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         cutoff = now - self.window
         with self._lock:
             queue = self._hits[key]

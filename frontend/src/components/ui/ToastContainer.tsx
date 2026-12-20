@@ -109,7 +109,7 @@ export default function ToastContainer() {
               WebkitBackdropFilter: "blur(20px)",
               padding: "14px 20px",
               borderRadius: "12px",
-              color: styles.color,
+              color: "var(--text-primary)",
               fontSize: "0.9rem",
               fontWeight: 500,
               display: "flex",
