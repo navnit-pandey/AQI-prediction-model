@@ -63,7 +63,7 @@ export default function HomePage() {
       try {
         const result = await fetchPrediction(city, {
           signal: controller.signal,
-          timeoutMs: 25000,
+          timeoutMs: 35000,
         });
         setData(result);
         setLastUpdated(

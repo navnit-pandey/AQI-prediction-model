@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 from typing import Generic, TypeVar
 
 T = TypeVar("T")
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 @dataclass
@@ -28,7 +32,7 @@ class TTLCache(Generic[T]):
             entry = self._store.get(key)
             if not entry:
                 return None
-            if datetime.utcnow() >= entry.expires_at:
+            if _utcnow() >= entry.expires_at:
                 self._store.pop(key, None)
                 return None
             self._store.move_to_end(key)
@@ -36,7 +40,7 @@ class TTLCache(Generic[T]):
 
     def set(self, key: str, value: T, ttl_seconds: int) -> None:
         with self._lock:
-            now = datetime.utcnow()
+            now = _utcnow()
             expired = [k for k, entry in self._store.items() if now >= entry.expires_at]
             for expired_key in expired:
                 self._store.pop(expired_key)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
@@ -60,49 +60,74 @@ class AqiService:
         self._geocode_cache.set(cache_key, geocode, self.settings.geocode_ttl_seconds)
         return geocode
 
+    @staticmethod
+    def _group_records_by_day(records: list[dict[str, Any]], daily_components: dict[str, list[dict[str, Any]]]) -> None:
+        for item in records:
+            timestamp = item.get("dt")
+            components = item.get("components")
+            if not timestamp or not isinstance(components, dict):
+                continue
+            day_key = datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y-%m-%d")
+            daily_components.setdefault(day_key, []).append(components)
+
+    @staticmethod
+    def _mean_component(components: list[dict[str, Any]], key: str) -> float:
+        values = [float(c[key]) for c in components if c.get(key) is not None]
+        return float(np.mean(values)) if values else 0.0
+
     def _fetch_daily_components(self, lat: float, lon: float) -> tuple[dict[str, list[dict[str, Any]]], int]:
         cache_key = f"{lat:.4f}:{lon:.4f}:{self.settings.history_days}:{self.settings.history_batch_days}"
         cached = self._history_cache.get(cache_key)
         if cached:
             return cached.get("daily_components", {}), int(cached.get("failed_batches", 0))
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         start_date = now - timedelta(days=self.settings.history_days)
-        current_start = start_date
-        failed_batches = 0
-        max_batches = max(1, int(np.ceil(self.settings.history_days / max(1, self.settings.history_batch_days))) + 2)
-
         daily_components: dict[str, list[dict[str, Any]]] = {}
-        batch_count = 0
+        failed_batches = 0
 
-        while current_start < now and batch_count < max_batches:
-            batch_count += 1
-            current_end = min(current_start + timedelta(days=self.settings.history_batch_days), now)
+        if hasattr(self.weather_client, "fetch_bulk_air_pollution_history"):
             try:
-                records = self.weather_client.fetch_air_pollution_history(lat, lon, current_start, current_end)
-                for item in records:
-                    timestamp = item.get("dt")
-                    components = item.get("components")
-                    if not timestamp or not isinstance(components, dict):
-                        continue
-                    day_key = datetime.utcfromtimestamp(int(timestamp)).strftime("%Y-%m-%d")
-                    daily_components.setdefault(day_key, []).append(components)
+                bulk_records = self.weather_client.fetch_bulk_air_pollution_history(lat, lon, start_date, now)
+                self._group_records_by_day(bulk_records, daily_components)
             except ProviderError:
-                failed_batches += 1
-                self.logger.warning(
-                    "Failed to fetch history batch for %.4f, %.4f (%s to %s)",
-                    lat,
-                    lon,
-                    current_start.isoformat(),
-                    current_end.isoformat(),
-                )
-            current_start = current_end
+                self.logger.warning("Bulk air-quality history fetch failed for %.4f, %.4f; falling back to OpenWeather batches", lat, lon)
 
-        self._history_cache.set(
-            cache_key,
-            {"daily_components": daily_components, "failed_batches": failed_batches},
-            self.settings.history_ttl_seconds,
-        )
+        if not daily_components:
+            windows: list[tuple[datetime, datetime]] = []
+            current_start = start_date
+            max_batches = max(1, int(np.ceil(self.settings.history_days / max(1, self.settings.history_batch_days))) + 2)
+            while current_start < now and len(windows) < max_batches:
+                current_end = min(current_start + timedelta(days=self.settings.history_batch_days), now)
+                windows.append((current_start, current_end))
+                current_start = current_end
+
+            with ThreadPoolExecutor(max_workers=min(4, max(1, len(windows)))) as executor:
+                future_to_window = {
+                    executor.submit(self.weather_client.fetch_air_pollution_history, lat, lon, w_start, w_end): (w_start, w_end)
+                    for w_start, w_end in windows
+                }
+                for future in as_completed(future_to_window):
+                    w_start, w_end = future_to_window[future]
+                    try:
+                        records = future.result()
+                        self._group_records_by_day(records, daily_components)
+                    except ProviderError:
+                        failed_batches += 1
+                        self.logger.warning(
+                            "Failed to fetch history batch for %.4f, %.4f (%s to %s)",
+                            lat,
+                            lon,
+                            w_start.isoformat(),
+                            w_end.isoformat(),
+                        )
+
+        if daily_components:
+            self._history_cache.set(
+                cache_key,
+                {"daily_components": daily_components, "failed_batches": failed_batches},
+                self.settings.history_ttl_seconds,
+            )
         return daily_components, failed_batches
 
     def predict(self, city: str) -> dict[str, Any]:
@@ -119,7 +144,7 @@ class AqiService:
 
         daily_components, failed_batches = self._fetch_daily_components(lat, lon)
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         dates: list[str] = []
         observed_series: list[float | None] = []
 
@@ -134,12 +159,12 @@ class AqiService:
                 continue
 
             try:
-                avg_pm2_5 = float(np.mean([c.get("pm2_5", 0) for c in components]))
-                avg_pm10 = float(np.mean([c.get("pm10", 0) for c in components]))
-                avg_co = float(np.mean([c.get("co", 0) for c in components]))
-                avg_no2 = float(np.mean([c.get("no2", 0) for c in components]))
-                avg_so2 = float(np.mean([c.get("so2", 0) for c in components]))
-                avg_o3 = float(np.mean([c.get("o3", 0) for c in components]))
+                avg_pm2_5 = self._mean_component(components, "pm2_5")
+                avg_pm10 = self._mean_component(components, "pm10")
+                avg_co = self._mean_component(components, "co")
+                avg_no2 = self._mean_component(components, "no2")
+                avg_so2 = self._mean_component(components, "so2")
+                avg_o3 = self._mean_component(components, "o3")
             except Exception as exc:
                 self.logger.warning("Invalid component payload for %s: %s", day_key, exc)
                 observed_series.append(None)
@@ -289,7 +314,7 @@ class AqiService:
             return cached
 
         results: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with ThreadPoolExecutor(max_workers=min(8, len(METRO_CITIES))) as executor:
             futures = [executor.submit(self._build_metro_city, city) for city in METRO_CITIES]
             for future in as_completed(futures):
                 results.append(future.result())
@@ -298,7 +323,7 @@ class AqiService:
         payload = {
             "status": "ok",
             "cities": results,
-            "updated_at": datetime.utcnow().isoformat() + "Z",
+            "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
         self._metro_cache.set("metro", payload, self.settings.metro_ttl_seconds)
         return payload
